@@ -97,14 +97,15 @@ def main():
     log(f"Job for video {job['youtube_id']}: downloading the recording")
     src, host = download(url)
     log(f"Downloaded {os.path.getsize(src) / 1e6:,.0f} MB from {host}; converting to 16 kHz mono")
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000", "audio.wav"],
-                   check=True)
+    # Raw 32-bit float PCM: read straight into numpy (no PyAV, whose API changes broke decode_audio).
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-vn", "-ac", "1", "-ar", "16000",
+                    "-f", "f32le", "-acodec", "pcm_f32le", "audio.raw"], check=True)
     os.remove(src)
 
+    import numpy as np
     from faster_whisper import WhisperModel
-    from faster_whisper.audio import decode_audio
 
-    audio = decode_audio("audio.wav")
+    audio = np.fromfile("audio.raw", dtype=np.float32)
     duration = len(audio) / 16000
     log(f"Audio {duration / 60:.0f} min; loading {MODEL} on {os.cpu_count()} CPU cores")
     model = WhisperModel(MODEL, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
